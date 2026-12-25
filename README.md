@@ -56,3 +56,14 @@ SessionStore 带一把锁保护字典读写，并按 TTL（默认 1 小时无活
 `ToolRegistry.descriptions()`）一并传给模型层；Mock 靠关键词规则
 不用它，接真模型时转成 function calling 的 tools 参数即可，
 核心循环不用改。
+
+## 安全边界
+
+模型输出与工具参数都按不可信输入处理：calculator 用 ast 白名单解析
+（不用 eval），并对表达式长度、嵌套深度、中间结果大小设上限，防资源
+耗尽；read_docs 只查白名单字典、不拼文件路径，防路径穿越；工具参数先
+验类型，todo 条数/长度、单条输入长度、session 总数、压缩摘要长度都
+有上限；模型返回未知 kind 时直接停，不当工具调用执行。session_id 只
+是分桶键、不是身份凭证——做成多用户服务前必须先加登录鉴权并把
+session 绑到用户，否则猜到 session_id 就能越权读他人历史。API Key
+只走环境变量，代码与仓库里不放任何 Key。

@@ -40,9 +40,16 @@ class Agent:
                 # 二次压缩必须把旧摘要并入新摘要，否则早期信息静默丢失
                 points.append(m["content"].removeprefix("（历史摘要）"))
         summary = "（历史摘要）" + "；".join(points)
+        # 摘要本身也要封顶：不封顶的话每压一次摘要更长，压缩就失去意义，
+        # 还会把上下文撑爆。超长时保留尾部（最近的要点更重要）
+        max_summary_len = 2000
+        if len(summary) > max_summary_len:
+            summary = "（历史摘要）…" + summary[-max_summary_len:]
         session.messages = [{"role": "system", "content": summary}] + recent
 
     def run(self, session_id: str, user_input: str) -> tuple[str, Trace]:
+        if not isinstance(user_input, str) or len(user_input) > 10000:
+            raise ValueError("输入过长（上限 10000 字）")
         session = self.store.get_or_create(session_id)
         trace = Trace()
         session.messages.append({"role": "user", "content": user_input})
@@ -57,13 +64,18 @@ class Agent:
                     {"role": "assistant", "content": result.text}
                 )
                 return result.text, trace
+            if result.kind != "tool_call":
+                # 模型输出不可信：未知 kind 不当 tool_call 执行，直接停
+                trace.log(step, "stop", f"未知结果类型 kind={result.kind}")
+                return "模型返回了无法识别的结果，已停止执行。", trace
 
             # tool_call：执行工具，成功或失败都把结果喂回模型
             trace.log(step, "tool_call", f"{result.tool_name} {result.arguments}")
             try:
                 output = self.registry.run(session, result.tool_name, result.arguments)
             except Exception as exc:  # 失败回喂：不崩，让模型决定下一步
-                output = f"工具执行失败：{exc}"
+                # 错误信息截断：异常文本可能带超长输入回显，别撑爆上下文
+                output = f"工具执行失败：{str(exc)[:200]}"
                 trace.log(step, "tool_error", output)
             else:
                 trace.log(step, "tool_result", output)

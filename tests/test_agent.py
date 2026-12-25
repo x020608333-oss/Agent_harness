@@ -97,6 +97,42 @@ def test_tool_descriptions_passed_to_llm():
     assert all(t["description"] for t in seen["tools"])
 
 
+def test_calculator_rejects_resource_exhaustion():
+    from tools import calculator_tool
+    for expr in ("9" * 500, "-" * 50 + "1", "999999999999999*999999999999999"):
+        try:
+            calculator_tool(None, {"expression": expr})
+            raise AssertionError(f"应拒绝：{expr[:30]}")
+        except ValueError:
+            pass
+
+
+def test_read_docs_no_path_traversal():
+    agent = Agent()
+    reply, _ = agent.run("s1", "查文档 ../../etc/passwd")
+    assert "失败" in reply
+
+
+def test_unknown_llm_kind_stops():
+    class WeirdLLM:
+        def chat(self, messages, tools=None):
+            from llm import LLMResult
+            return LLMResult(kind="whatever", tool_name="todo", arguments={"action": "list"})
+    agent = Agent(llm=WeirdLLM())
+    reply, trace = agent.run("s1", "你好")
+    assert "无法识别" in reply
+
+
+def test_summary_length_capped():
+    agent = Agent(compress_threshold=6)
+    for i in range(30):
+        agent.run("s1", "长" * 500 + str(i))
+    session = agent.store.get_or_create("s1")
+    for m in session.messages:
+        if m["content"].startswith("（历史摘要）"):
+            assert len(m["content"]) <= 2100
+
+
 if __name__ == "__main__":
     test_direct_reply()
     test_tool_call_adds_todo()
@@ -108,4 +144,8 @@ if __name__ == "__main__":
     test_todo_list_and_done_via_cli_words()
     test_session_expiry()
     test_tool_descriptions_passed_to_llm()
-    print("全部测试通过（10/10）")
+    test_calculator_rejects_resource_exhaustion()
+    test_read_docs_no_path_traversal()
+    test_unknown_llm_kind_stops()
+    test_summary_length_capped()
+    print("全部测试通过（14/14）")

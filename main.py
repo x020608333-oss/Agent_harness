@@ -1,7 +1,9 @@
 """CLI 入口：只做输入输出，不放逻辑。用法：python3 main.py"""
+import os
 import sys
 
-sys.path.insert(0, "src")
+# 按本文件位置找 src，不按当前目录：防在别的目录运行时误加载同名 src
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
 from agent import Agent  # noqa: E402
 
 
